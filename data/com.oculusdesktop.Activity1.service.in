@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=com.oculusdesktop.Activity1
+Exec=@libexecdir@/oculus-activityd
+SystemdService=oculus-activityd.service

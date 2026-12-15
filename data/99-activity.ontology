@@ -1,0 +1,74 @@
+# What someone did: an event (who is the owner of the database) pointing at what it was done to, which is a
+# Nepomuk video, website, file, folder or program.
+@prefix nrl: <http://tracker.api.gnome.org/ontology/v3/nrl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix oa: <http://oculusdesktop.com/ontology/activity#> .
+
+oa: a nrl:Namespace, nrl:Ontology ;
+	nrl:prefix "oa" ;
+	nrl:lastModified "2026-12-14T00:00:00Z" .
+
+oa:ActivityEvent a rdfs:Class ;
+	rdfs:label "Activity event" ;
+	rdfs:subClassOf rdfs:Resource .
+
+oa:ActivityObject a rdfs:Class ;
+	rdfs:label "What an event is about" ;
+	rdfs:subClassOf rdfs:Resource .
+
+oa:time a rdf:Property ;
+	nrl:maxCardinality 1 ;
+	nrl:indexed true ;
+	rdfs:domain oa:ActivityEvent ;
+	rdfs:range xsd:dateTime .
+
+# watched, visited or opened
+oa:verb a rdf:Property ;
+	nrl:maxCardinality 1 ;
+	rdfs:domain oa:ActivityEvent ;
+	rdfs:range xsd:string .
+
+oa:app a rdf:Property ;
+	nrl:maxCardinality 1 ;
+	rdfs:domain oa:ActivityEvent ;
+	rdfs:range xsd:string .
+
+oa:appName a rdf:Property ;
+	nrl:maxCardinality 1 ;
+	rdfs:domain oa:ActivityEvent ;
+	rdfs:range xsd:string .
+
+oa:seconds a rdf:Property ;
+	nrl:maxCardinality 1 ;
+	rdfs:domain oa:ActivityEvent ;
+	rdfs:range xsd:integer .
+
+oa:object a rdf:Property ;
+	nrl:maxCardinality 1 ;
+	rdfs:domain oa:ActivityEvent ;
+	rdfs:range oa:ActivityObject .
+
+# video, webpage, file, folder or application
+oa:kind a rdf:Property ;
+	nrl:maxCardinality 1 ;
+	nrl:indexed true ;
+	rdfs:domain oa:ActivityObject ;
+	rdfs:range xsd:string .
+
+oa:url a rdf:Property ;
+	nrl:maxCardinality 1 ;
+	rdfs:domain oa:ActivityObject ;
+	rdfs:range xsd:string .
+
+oa:title a rdf:Property ;
+	nrl:maxCardinality 1 ;
+	rdfs:domain oa:ActivityObject ;
+	rdfs:range xsd:string .
+
+# The channel or site
+oa:source a rdf:Property ;
+	nrl:maxCardinality 1 ;
+	rdfs:domain oa:ActivityObject ;
+	rdfs:range xsd:string .
