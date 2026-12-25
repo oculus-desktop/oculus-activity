@@ -213,7 +213,7 @@ class ServiceTest(unittest.TestCase):
         self.call("Clear", self.GLib.Variant("(xx)", (0, 2 ** 40)))
         # What is left out is listed back and its history forgotten
         self.record(verb="visited", kind="webpage", url="https://example.org/y", app="y.App")
-        self.call("SetExcluded", self.GLib.Variant("(as)", (["y.App", "y.App"],)))
+        self.call("SetExcluded", self.GLib.Variant("(as)", (["y.App", "", "y.App"],)))
         self.assertEqual(self.call("GetExcluded")[0], ["y.App"])
         self.assertEqual(self.events(), [])
         self.call("SetExcluded", self.GLib.Variant("(as)", ([],)))

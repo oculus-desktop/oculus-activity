@@ -206,6 +206,9 @@ namespace Activity {
         }
 
         public void forget_app (string app) throws GLib.Error {
+            if (app == "") {
+                return;
+            }
             delete_where ("FILTER (?app = ~app)", app);
         }
 
