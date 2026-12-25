@@ -1,5 +1,8 @@
 using Activity;
 
+[CCode (cname = "g_assert_cmpint", cheader_filename = "glib.h")]
+extern void assert_cmpint64 (int64 n1, CompareOperator cmp, int64 n2);
+
 static string root;
 
 static Store open_store (string name) {
@@ -23,17 +26,17 @@ static void test_record_and_extend () {
         store.record (event ("video", "https://example.org/v", "A video", 1000000000, "k", 10));
         store.record (event ("video", "https://example.org/v", "A video", 1000000100, "k", 40));
         var events = store.list (0, int64.MAX, 10);
-        assert (events.length == 1);
+        assert_cmpint (events.length, CompareOperator.EQ, 1);
         // Extended: more seconds, the time it began
-        assert (events[0].seconds == 40);
-        assert (events[0].time == 1000000000);
-        assert (events[0].title == "A video");
-        assert (events[0].app == "test.App");
+        assert_cmpuint (events[0].seconds, CompareOperator.EQ, 40);
+        assert_cmpint64 (events[0].time, CompareOperator.EQ, 1000000000);
+        assert_cmpstr (events[0].title, CompareOperator.EQ, "A video");
+        assert_cmpstr (events[0].app, CompareOperator.EQ, "test.App");
 
         store.record (event ("video", "https://example.org/v", "A video", 1000000200));
-        assert (store.list (0, int64.MAX, 10).length == 2);
-        assert (store.list (1000000001, int64.MAX, 10).length == 1);
-        assert (store.list (0, int64.MAX, 10, "other.App").length == 0);
+        assert_cmpint (store.list (0, int64.MAX, 10).length, CompareOperator.EQ, 2);
+        assert_cmpint (store.list (1000000001, int64.MAX, 10).length, CompareOperator.EQ, 1);
+        assert_cmpint (store.list (0, int64.MAX, 10, "other.App").length, CompareOperator.EQ, 0);
     } catch (GLib.Error e) {
         error ("%s", e.message);
     }
@@ -48,28 +51,30 @@ static void test_popular_search_forget () {
         store.record (event ("webpage", "https://example.org/photos", "Photos online", 1003));
 
         var popular = store.popular ("folder", 0, 10);
-        assert (popular.length == 2);
+        assert_cmpint (popular.length, CompareOperator.EQ, 2);
         string url;
         uint count;
         popular[0].get ("(su)", out url, out count);
-        assert (url == "file:///home/a/Music" && count == 2);
-        assert (store.popular ("folder", 1002, 10).length == 1);
+        assert_cmpstr (url, CompareOperator.EQ, "file:///home/a/Music");
+        assert_cmpuint (count, CompareOperator.EQ, 2);
+        assert_cmpint (store.popular ("folder", 1002, 10).length, CompareOperator.EQ, 1);
 
         var found = store.search ("PHOTO", "folder", 10);
-        assert (found.length == 1 && found[0].title == "Photos");
+        assert_cmpint (found.length, CompareOperator.EQ, 1);
+        assert_cmpstr (found[0].title, CompareOperator.EQ, "Photos");
         // What is typed is text, not part of the query
-        assert (store.search ("'\") } #", "folder", 10).length == 0);
+        assert_cmpint (store.search ("'\") } #", "folder", 10).length, CompareOperator.EQ, 0);
 
         store.prune (1000 + Store.DAYS * 86400 + 2);
-        assert (store.list (0, int64.MAX, 10).length == 2);
+        assert_cmpint (store.list (0, int64.MAX, 10).length, CompareOperator.EQ, 2);
         store.forget_app ("test.App");
-        assert (store.list (0, int64.MAX, 10).length == 0);
+        assert_cmpint (store.list (0, int64.MAX, 10).length, CompareOperator.EQ, 0);
 
         store.record (event ("webpage", "https://example.org/", "x", 5000));
         store.clear (0, 5000);
-        assert (store.list (0, int64.MAX, 10).length == 1);
+        assert_cmpint (store.list (0, int64.MAX, 10).length, CompareOperator.EQ, 1);
         store.clear (0, int64.MAX);
-        assert (store.list (0, int64.MAX, 10).length == 0);
+        assert_cmpint (store.list (0, int64.MAX, 10).length, CompareOperator.EQ, 0);
     } catch (GLib.Error e) {
         error ("%s", e.message);
     }
@@ -93,30 +98,30 @@ static bool parses (HashTable<string, Variant> values) {
 }
 
 static void test_parse () {
-    assert (parses (table ("watched", "video", "https://example.org/v")));
-    assert (parses (table ("opened", "application", "application://a.desktop")));
-    assert (!parses (table ("liked", "video", "https://example.org/v")));
-    assert (!parses (table ("visited", "webpage", "javascript:alert(1)")));
-    assert (!parses (table ("visited", "webpage", "file:///etc/passwd")));
-    assert (!parses (table ("opened", "file", "")));
+    assert_true (parses (table ("watched", "video", "https://example.org/v")));
+    assert_true (parses (table ("opened", "application", "application://a.desktop")));
+    assert_false (parses (table ("liked", "video", "https://example.org/v")));
+    assert_false (parses (table ("visited", "webpage", "javascript:alert(1)")));
+    assert_false (parses (table ("visited", "webpage", "file:///etc/passwd")));
+    assert_false (parses (table ("opened", "file", "")));
 
     var values = table ("watched", "video", "https://example.org/v");
     values["title"] = "two\nlines";
     values["seconds"] = "soon";
-    assert (!parses (values));
+    assert_false (parses (values));
     values["seconds"] = new Variant.uint32 (uint.MAX);
     try {
         var parsed = Event.parse (values);
-        assert (parsed.title == "two lines");
-        assert (parsed.seconds == 86400);
+        assert_cmpstr (parsed.title, CompareOperator.EQ, "two lines");
+        assert_cmpuint (parsed.seconds, CompareOperator.EQ, 86400);
     } catch (EventError e) {
         error ("%s", e.message);
     }
 }
 
 static void test_flatpak_info () {
-    assert (Caller.parse_flatpak_info ("[Application]\nname=org.example.App\n") == "org.example.App");
-    assert (Caller.parse_flatpak_info ("nonsense") == null);
+    assert_cmpstr (Caller.parse_flatpak_info ("[Application]\nname=org.example.App\n"), CompareOperator.EQ, "org.example.App");
+    assert_null (Caller.parse_flatpak_info ("nonsense"));
 }
 
 static void list_recent (string path, string uri, string? title, int64 at) throws GLib.Error {
@@ -149,24 +154,27 @@ static void test_recent () {
         recent.used.connect ((event) => seen.add (event));
         recent.scan ();
         // Nothing from before the first look
-        assert (seen.length == 0);
+        assert_cmpint (seen.length, CompareOperator.EQ, 0);
 
         list_recent (list, "https://example.org/page", "A\tpage", now + 10);
         list_recent (list, "file:///srv/My%20notes.txt", null, now + 20);
         recent.scan ();
-        assert (seen.length == 2);
+        assert_cmpint (seen.length, CompareOperator.EQ, 2);
         var by_kind = new HashTable<string, Event> (str_hash, str_equal);
         seen.foreach ((event) => by_kind[event.kind] = event);
-        assert (by_kind["webpage"].verb == "visited" && by_kind["webpage"].title == "A page");
-        assert (by_kind["file"].verb == "opened" && by_kind["file"].title == "My notes.txt");
-        assert (by_kind["file"].app == "editor" && by_kind["file"].time == now + 20);
+        assert_cmpstr (by_kind["webpage"].verb, CompareOperator.EQ, "visited");
+        assert_cmpstr (by_kind["webpage"].title, CompareOperator.EQ, "A page");
+        assert_cmpstr (by_kind["file"].verb, CompareOperator.EQ, "opened");
+        assert_cmpstr (by_kind["file"].title, CompareOperator.EQ, "My notes.txt");
+        assert_cmpstr (by_kind["file"].app, CompareOperator.EQ, "editor");
+        assert_cmpint64 (by_kind["file"].time, CompareOperator.EQ, now + 20);
 
         // Seen once, also by the next run of the service
         var again = new Recent (File.new_for_path (data), File.new_build_filename (root, "recent", "home"), state);
         var more = 0;
         again.used.connect (() => more++);
         again.scan ();
-        assert (more == 0);
+        assert_cmpint (more, CompareOperator.EQ, 0);
 
         // What comes while history is off is passed over for good
         again.paused = true;
@@ -174,14 +182,14 @@ static void test_recent () {
         again.scan ();
         again.paused = false;
         again.scan ();
-        assert (more == 0);
+        assert_cmpint (more, CompareOperator.EQ, 0);
 
         again.clear (now + 15, now + 25);
         var bookmarks = new BookmarkFile ();
         bookmarks.load_from_file (list);
-        assert (!bookmarks.has_item ("file:///srv/My%20notes.txt"));
-        assert (bookmarks.has_item ("https://example.org/page"));
-        assert (bookmarks.has_item ("file:///srv/private.txt"));
+        assert_false (bookmarks.has_item ("file:///srv/My%20notes.txt"));
+        assert_true (bookmarks.has_item ("https://example.org/page"));
+        assert_true (bookmarks.has_item ("file:///srv/private.txt"));
     } catch (GLib.Error e) {
         error ("%s", e.message);
     }
@@ -192,14 +200,16 @@ static void test_family_remembered () {
     var state = Path.build_filename (root, "family");
     DirUtils.create_with_parents (state, 0700);
     var fresh = new Family (state);
-    assert (!fresh.supervised && fresh.record);
+    assert_false (fresh.supervised);
+    assert_true (fresh.record);
     try {
         FileUtils.set_contents (Path.build_filename (state, "supervision"), "supervised off\n");
     } catch (FileError e) {
         error ("%s", e.message);
     }
     var family = new Family (state);
-    assert (family.supervised && !family.record);
+    assert_true (family.supervised);
+    assert_false (family.record);
 }
 
 static void test_app_names () {
@@ -212,8 +222,8 @@ static void test_app_names () {
     } catch (FileError e) {
         error ("%s", e.message);
     }
-    assert (Caller.name_of ("org.example.Exported") == "Exported App");
-    assert (Caller.name_of ("org.example.Missing.desktop") == "");
+    assert_cmpstr (Caller.name_of ("org.example.Exported"), CompareOperator.EQ, "Exported App");
+    assert_cmpstr (Caller.name_of ("org.example.Missing.desktop"), CompareOperator.EQ, "");
 }
 
 int main (string[] args) {
