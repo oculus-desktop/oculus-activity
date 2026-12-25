@@ -3,7 +3,8 @@ store_test = executable(
     activity_sources,
     'StoreTest.vala',
     resources,
-    dependencies: deps
+    dependencies: deps,
+    build_by_default: false
 )
 test('store', store_test)
 

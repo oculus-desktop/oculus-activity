@@ -71,7 +71,8 @@ class ServiceTest(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.daemon.terminate()
-        cls.daemon.wait()
+        # Asked to stop, it ends in the ordinary way
+        assert cls.daemon.wait(timeout=10) == 0
 
     @classmethod
     def spin(cls, seconds):
@@ -200,6 +201,32 @@ class ServiceTest(unittest.TestCase):
         self.spin(1)
         self.assertFalse(self.privacy("remember-recent-files"))
         self.assertEqual(self.call("GetState"), (False, True))
+
+    def test_5_no_longer_supervised(self):
+        cls = type(self)
+        cls.supervised = False
+        self.bus.emit_signal(None, "/com/oculusdesktop/Family1", "com.oculusdesktop.Family1",
+                             "ActivityStateChanged", None)
+        self.spin(1)
+        self.assertFalse(self.call("GetState")[1])
+        self.privacy("remember-recent-files", True)
+        self.call("Clear", self.GLib.Variant("(xx)", (0, 2 ** 40)))
+        # What is left out is listed back and its history forgotten
+        self.record(verb="visited", kind="webpage", url="https://example.org/y", app="y.App")
+        self.call("SetExcluded", self.GLib.Variant("(as)", (["y.App", "y.App"],)))
+        self.assertEqual(self.call("GetExcluded")[0], ["y.App"])
+        self.assertEqual(self.events(), [])
+        self.call("SetExcluded", self.GLib.Variant("(as)", ([],)))
+        refused = 0
+        for n in range(260):
+            try:
+                self.record(verb="visited", kind="webpage", url="https://example.org/%d" % n)
+            except self.GLib.Error as error:
+                self.assertIn("Too many events", error.message)
+                refused += 1
+        # One program gets 240 a minute, counting what it sent earlier in that minute
+        self.assertGreaterEqual(refused, 20)
+        self.call("Clear", self.GLib.Variant("(xx)", (0, 2 ** 40)))
 
 
 if __name__ == "__main__":

@@ -57,6 +57,11 @@ namespace Activity {
                 family.start.end (res);
                 recent.start ();
             });
+            // Stopped by the session: leave the loop, so that the program ends in the ordinary way
+            Unix.signal_add (ProcessSignal.TERM, () => {
+                loop.quit ();
+                return Source.REMOVE;
+            });
             loop.run ();
         } catch (GLib.Error e) {
             printerr ("oculus-activityd: %s\n", e.message);
