@@ -12,21 +12,42 @@ from datetime import datetime, timezone
 BINARY = None
 
 
+DIRECTORIES = (("XDG_RUNTIME_DIR", "run"), ("XDG_DATA_HOME", "data"), ("XDG_CACHE_HOME", "cache"),
+               ("XDG_STATE_HOME", "state"), ("XDG_CONFIG_HOME", "config"), ("HOME", "home"))
+
+
 def run_outer():
-    """Starts this file again inside a bus and directories of its own."""
-    with tempfile.TemporaryDirectory(prefix="activity-") as root:
-        env = dict(os.environ)
-        for name, sub in (("XDG_RUNTIME_DIR", "run"), ("XDG_DATA_HOME", "data"), ("XDG_CACHE_HOME", "cache"),
-                          ("XDG_STATE_HOME", "state"), ("XDG_CONFIG_HOME", "config"), ("HOME", "home")):
-            env[name] = os.path.join(root, sub)
-            os.makedirs(env[name], mode=0o700)
-        env["GSETTINGS_BACKEND"] = "keyfile"
-        env["ACTIVITY_TEST_INNER"] = "1"
-        for name in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
-            env.pop(name, None)
-        script = 'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$@"'
-        return subprocess.call(["dbus-run-session", "--", "sh", "-c", script, "sh",
-                                sys.executable, os.path.abspath(__file__), BINARY], env=env)
+    """Runs every test in a process of its own, with fresh directories: GLib reads them once per process."""
+    loader = unittest.TestLoader()
+    failed = 0
+    for name in loader.getTestCaseNames(ServiceTest):
+        with tempfile.TemporaryDirectory(prefix="activity-") as root:
+            env = dict(os.environ)
+            for variable, sub in DIRECTORIES:
+                env[variable] = os.path.join(root, sub)
+                os.makedirs(env[variable], mode=0o700)
+            env["GSETTINGS_BACKEND"] = "keyfile"
+            env["ACTIVITY_TEST_INNER"] = name
+            for variable in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
+                env.pop(variable, None)
+            failed += subprocess.call([sys.executable, os.path.abspath(__file__), BINARY], env=env) != 0
+    return 1 if failed else 0
+
+
+def run_inner(name):
+    """One test on a bus of its own, which is its system bus too."""
+    from gi.repository import Gio
+    runtime = os.environ["XDG_RUNTIME_DIR"]
+    bus = Gio.TestDBus.new(Gio.TestDBusFlags.NONE)
+    bus.up()
+    try:
+        os.environ["XDG_RUNTIME_DIR"] = runtime  # up() forgets it
+        os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = bus.get_bus_address()
+        result = unittest.TextTestRunner(verbosity=2).run(ServiceTest(name))
+    finally:
+        # Not down(): that waits for the session connection, which this process keeps
+        bus.stop()
+    return 0 if result.wasSuccessful() else 1
 
 
 FAMILY_XML = """
@@ -39,44 +60,45 @@ FAMILY_XML = """
 
 
 class ServiceTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
+    def setUp(self):
         from gi.repository import Gio, GLib
-        cls.Gio, cls.GLib = Gio, GLib
-        cls.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-        cls.supervised, cls.parent_on = False, True
-        cls.reports = []
+        self.Gio, self.GLib = Gio, GLib
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        self.bus.set_exit_on_close(False)
+        self.supervised, self.parent_on = False, True
+        self.reports = []
 
         node = Gio.DBusNodeInfo.new_for_xml(FAMILY_XML)
 
         def call(_conn, _sender, _path, _iface, method, args, invocation):
             if method == "GetActivityState":
-                invocation.return_value(GLib.Variant("(bb)", (cls.supervised, cls.parent_on)))
+                invocation.return_value(GLib.Variant("(bb)", (self.supervised, self.parent_on)))
             else:
-                cls.reports.append(args.unpack()[0])
+                self.reports.append(args.unpack()[0])
                 invocation.return_value(None)
 
-        cls.bus.register_object("/com/oculusdesktop/Family1", node.interfaces[0], call)
-        Gio.bus_own_name_on_connection(cls.bus, "com.oculusdesktop.Family1", Gio.BusNameOwnerFlags.NONE)
-        cls.spin(0.2)
-        cls.daemon = subprocess.Popen([BINARY])
+        registered = self.bus.register_object("/com/oculusdesktop/Family1", node.interfaces[0], call)
+        self.addCleanup(self.bus.unregister_object, registered)
+        owned = Gio.bus_own_name_on_connection(self.bus, "com.oculusdesktop.Family1", Gio.BusNameOwnerFlags.NONE)
+        self.addCleanup(Gio.bus_unown_name, owned)
+        self.spin(0.2)
+        self.daemon = subprocess.Popen([BINARY])
+        self.addCleanup(self.stop_daemon)
         for _ in range(100):
-            cls.spin(0.1)
-            if cls.bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+            self.spin(0.1)
+            if self.bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
                                  "NameHasOwner", GLib.Variant("(s)", ("com.oculusdesktop.Activity1",)),
                                  None, 0, -1, None).unpack()[0]:
                 break
-        cls.spin(0.5)
+        self.spin(0.5)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.daemon.terminate()
+    def stop_daemon(self):
+        self.daemon.terminate()
         # Asked to stop, it ends in the ordinary way
-        assert cls.daemon.wait(timeout=10) == 0
+        self.assertEqual(self.daemon.wait(timeout=10), 0)
 
-    @classmethod
-    def spin(cls, seconds):
-        context = cls.GLib.MainContext.default()
+    def spin(self, seconds):
+        context = self.GLib.MainContext.default()
         until = time.monotonic() + seconds
         while time.monotonic() < until:
             context.iteration(False)
@@ -152,6 +174,12 @@ class ServiceTest(unittest.TestCase):
             self.recent(os.path.join(data, "recently-used.xbel"), "twice.txt", when)
             self.spin(1.5)
         self.assertEqual(len([e for e in self.events() if e["title"] == "twice.txt"]), 2)
+        # Clear History empties the lists themselves, a sandboxed app's too
+        self.call("Clear", self.GLib.Variant("(xx)", (0, 2 ** 40)))
+        self.assertEqual(self.events(), [])
+        sandboxed = self.GLib.BookmarkFile()
+        sandboxed.load_from_file(os.path.join(os.environ["HOME"], ".var/app/org.example.App/data/recently-used.xbel"))
+        self.assertEqual(sandboxed.get_size(), 0)
 
     def test_3_off_and_exclude_and_clear(self):
         self.record(verb="visited", kind="folder", url="file:///home/kid/Planets", title="Planets")
@@ -173,8 +201,7 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(self.events(), [])
 
     def test_4_supervised(self):
-        cls = type(self)
-        cls.supervised, cls.parent_on = True, True
+        self.supervised, self.parent_on = True, True
         self.privacy("remember-recent-files", False)
         self.bus.emit_signal(None, "/com/oculusdesktop/Family1", "com.oculusdesktop.Family1",
                              "ActivityStateChanged", None)
@@ -189,13 +216,13 @@ class ServiceTest(unittest.TestCase):
             with self.assertRaises(self.GLib.Error):
                 self.call(method, parameters)
 
-        cls.reports.clear()
+        self.reports.clear()
         self.record(verb="opened", kind="file", url="file:///home/kid/secret/plan.txt", title="plan.txt")
         self.record(verb="visited", kind="folder", url="file:///home/kid/secret", title="secret")
         self.spin(0.5)
-        self.assertEqual([(r["title"], r["url"]) for r in cls.reports], [("plan.txt", "")])
+        self.assertEqual([(r["title"], r["url"]) for r in self.reports], [("plan.txt", "")])
 
-        cls.parent_on = False
+        self.parent_on = False
         self.bus.emit_signal(None, "/com/oculusdesktop/Family1", "com.oculusdesktop.Family1",
                              "ActivityStateChanged", None)
         self.spin(1)
@@ -203,8 +230,13 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(self.call("GetState"), (False, True))
 
     def test_5_no_longer_supervised(self):
-        cls = type(self)
-        cls.supervised = False
+        # Supervised first, then not any more
+        self.supervised = True
+        self.bus.emit_signal(None, "/com/oculusdesktop/Family1", "com.oculusdesktop.Family1",
+                             "ActivityStateChanged", None)
+        self.spin(1)
+        self.assertTrue(self.call("GetState")[1])
+        self.supervised = False
         self.bus.emit_signal(None, "/com/oculusdesktop/Family1", "com.oculusdesktop.Family1",
                              "ActivityStateChanged", None)
         self.spin(1)
@@ -233,4 +265,4 @@ if __name__ == "__main__":
     BINARY = sys.argv[1]
     if "ACTIVITY_TEST_INNER" not in os.environ:
         sys.exit(run_outer())
-    unittest.main(argv=sys.argv[:1], verbosity=2)
+    sys.exit(run_inner(os.environ["ACTIVITY_TEST_INNER"]))

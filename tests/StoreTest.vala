@@ -226,20 +226,79 @@ static void test_app_names () {
     assert_cmpstr (Caller.name_of ("org.example.Missing.desktop"), CompareOperator.EQ, "");
 }
 
-int main (string[] args) {
+static void remove_tree (string path) {
     try {
-        root = DirUtils.make_tmp ("activity-test-XXXXXX");
+        new Subprocess (SubprocessFlags.NONE, "rm", "-rf", path).wait_check ();
     } catch (GLib.Error e) {
         error ("%s", e.message);
     }
-    Environment.set_variable ("XDG_DATA_HOME", Path.build_filename (root, "xdg-data"), true);
+}
+
+/* A folder of its own for each case that writes files */
+private class Fixture {
+    private unowned TestFunc body;
+    private string? folder = null;
+
+    public Fixture (TestFunc body) {
+        this.body = body;
+    }
+
+    public void set_up () {
+        try {
+            folder = DirUtils.make_tmp ("activity-case-XXXXXX");
+        } catch (GLib.Error e) {
+            error ("%s", e.message);
+        }
+        root = folder;
+    }
+
+    public void run () {
+        body ();
+    }
+
+    public void tear_down () {
+        if (folder != null) {
+            remove_tree (folder);
+            folder = null;
+        }
+    }
+}
+
+static GenericArray<Fixture> fixtures;
+
+static void add (TestSuite suite, string name, TestFunc body) {
+    var fixture = new Fixture (body);
+    fixtures.add (fixture);
+    suite.add (new TestCase (name, fixture.set_up, (TestFixtureFunc) fixture.run, fixture.tear_down));
+}
+
+int main (string[] args) {
+    string data_home;
+    try {
+        data_home = DirUtils.make_tmp ("activity-test-XXXXXX");
+    } catch (GLib.Error e) {
+        error ("%s", e.message);
+    }
+    /* GLib reads it once for the whole process */
+    Environment.set_variable ("XDG_DATA_HOME", Path.build_filename (data_home, "xdg-data"), true);
     Test.init (ref args);
-    Test.add_func ("/store/record-and-extend", test_record_and_extend);
-    Test.add_func ("/store/popular-search-forget", test_popular_search_forget);
+
+    fixtures = new GenericArray<Fixture> ();
+    var store = new TestSuite ("store");
+    add (store, "record-and-extend", test_record_and_extend);
+    add (store, "popular-search-forget", test_popular_search_forget);
+    TestSuite.get_root ().add_suite ((owned) store);
+    var recent = new TestSuite ("recent");
+    add (recent, "scan-and-clear", test_recent);
+    TestSuite.get_root ().add_suite ((owned) recent);
+    var family = new TestSuite ("family");
+    add (family, "remembered", test_family_remembered);
+    TestSuite.get_root ().add_suite ((owned) family);
+
     Test.add_func ("/event/parse", test_parse);
     Test.add_func ("/caller/flatpak-info", test_flatpak_info);
-    Test.add_func ("/recent/scan-and-clear", test_recent);
-    Test.add_func ("/family/remembered", test_family_remembered);
     Test.add_func ("/caller/app-names", test_app_names);
-    return Test.run ();
+    var status = Test.run ();
+    remove_tree (data_home);
+    return status;
 }
