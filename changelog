@@ -1,0 +1,16 @@
+* Sat Dec 26 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-5
+- test: use fixtures and a private bus per test
+
+* Sat Dec 26 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-4
+- test: use the GTestUtils assertions instead of plain assert()
+
+* Fri Dec 25 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-3
+- fix: accept an empty string in SetExcluded
+
+* Fri Dec 25 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-2
+- ci: release from a green main
+- test: cover recent files, exclusions and limits; run tests in CI
+
+* Mon Dec 14 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-1
+- Initial package: the activity history that replaces Zeitgeist
+
